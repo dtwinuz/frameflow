@@ -1,0 +1,32 @@
+# Local dependencies and Firebase cache
+node_modules/
+.firebase/
+firebase-debug*.log
+*.log
+
+# Secrets and credentials
+.env
+.env.*
+!.env.example
+.secret.local
+*.pem
+*.key
+*serviceAccount*.json
+*service-account*.json
+*firebase-adminsdk*.json
+
+# Private database backups — store outside the repository
+backups/
+backup/
+*backup*.json
+*backup*.txt
+*Backup*.json
+*Backup*.txt
+*BACKUP*.json
+*BACKUP*.txt
+*.zip
+
+# OS/editor files
+.DS_Store
+Thumbs.db
+.vscode/
