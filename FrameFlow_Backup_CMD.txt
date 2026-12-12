@@ -1,0 +1,17 @@
+(async()=>{
+async function downloadWorkspaceBackup(){
+ if(!admin())throw Error('Admin access required.');
+ const started=new Date().toISOString();
+ const names=['users','tasks','deadlines','interruptions','employees','attendance','teamInvites'];
+ const data={};
+ if(DEMO){const d=local();for(const n of names)data[n]=d[n]||{};data.settings={main:d.settings||{}};}
+ else{if(!api||!db)throw Error('Firebase not connected.');
+ for(const n of names){const snap=await api.getDocsFromServer(api.collection(db,n));data[n]=Object.fromEntries(snap.docs.map(d=>[d.id,d.data()]));}
+ const settingsSnap=await api.getDocFromServer(api.doc(db,'settings','main'));data.settings=settingsSnap.exists()?{main:settingsSnap.data()}:{};}
+ const counts=Object.fromEntries(Object.entries(data).map(([n,v])=>[n,Object.keys(v).length]));
+ const backup={format:'FrameFlow-backup-1',project:DEMO?'local-demo':'frame-flow-uz',startedAt:started,finishedAt:new Date().toISOString(),counts,collections:data};
+ const body=JSON.stringify(backup,null,2),stamp=started.replace(/[:.]/g,'-'),filename='FrameFlow_'+(DEMO?'DEMO_':'')+'backup_'+stamp;
+ const download=(ext,mime)=>{const url=URL.createObjectURL(new Blob([body],{type:mime}));const a=document.createElement('a');a.href=url;a.download=filename+ext;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);};
+ download('.json','application/json');download('.txt','text/plain;charset=utf-8');return counts;
+}
+try{const counts=await downloadWorkspaceBackup();console.table(counts);alert('Backup tayyor. Downloads papkasida JSON va TXT fayllarni tekshiring.');}catch(e){console.error(e);alert('Backup bajarilmadi: '+e.message);}})();
