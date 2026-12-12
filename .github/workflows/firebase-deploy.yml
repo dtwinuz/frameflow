@@ -1,0 +1,35 @@
+name: Deploy FrameFlow to Firebase
+
+on:
+  workflow_dispatch:
+    inputs:
+      backup_confirmed:
+        description: 'I have saved the database JSON/TXT backup and tested this version'
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: frameflow-production-hosting
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main' && inputs.backup_confirmed == true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check Hosting configuration
+        run: |
+          test -s public/index.html
+          test -s public/firebase-config.js
+          node -e "const c=require('./firebase.json'); if(c.hosting.site !== 'frame-flow-uz' || c.hosting.public !== 'public') process.exit(1)"
+      - name: Deploy Hosting only
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_FRAME_FLOW_UZ }}
+          projectId: frame-flow-uz
+          channelId: live
