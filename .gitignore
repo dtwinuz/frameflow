@@ -30,3 +30,6 @@ backup/
 .DS_Store
 Thumbs.db
 .vscode/
+
+# Server ma'lumotlari (lokal)
+data/

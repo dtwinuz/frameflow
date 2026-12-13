@@ -28,7 +28,7 @@ set_tag() {
 
 healthy() {
   for _ in $(seq 40); do
-    if docker exec frameflow wget -qO- http://127.0.0.1:8080/health > /dev/null 2>&1; then return 0; fi
+    if docker exec frameflow wget -qO- http://127.0.0.1:8080/api/health > /dev/null 2>&1; then return 0; fi
     sleep 1
   done
   return 1

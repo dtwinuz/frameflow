@@ -21,18 +21,21 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Statik fayllar
-        run: |
-          test -s public/index.html
-          test -s public/firebase-config.js
-          node --check public/firebase-config.js
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Server testlari
+        run: npm test
+      - name: Brauzer modullari sintaksisi
+        run: for f in public/sdk/*.js; do node --check "$f"; done
       - name: Docker image va smoke
         run: |
           docker build -t frameflow:ci .
-          docker run -d --name ff -p 8080:8080 --read-only --tmpfs /data --tmpfs /config frameflow:ci
-          for i in $(seq 20); do curl -fsS http://127.0.0.1:8080/health && break; sleep 1; done
-          curl -fsS http://127.0.0.1:8080/ | grep -q '<html'
-          curl -fsS http://127.0.0.1:8080/firebase-config.js | grep -q frame-flow-uz
+          docker run -d --name ff -p 8080:8080 --read-only --tmpfs /tmp --tmpfs /data:uid=1000 frameflow:ci
+          for i in $(seq 20); do curl -fsS http://127.0.0.1:8080/api/health && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8080/ | grep -q '/sdk/store.js'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/db/events)" = 401
+          docker logs ff
 
   deploy:
     needs: check
@@ -64,7 +67,7 @@ jobs:
         continue-on-error: true
         run: |
           for i in $(seq 10); do
-            if curl -fsS https://frameflow.dtwin.uz/health; then exit 0; fi
+            if curl -fsS https://frameflow.dtwin.uz/api/health; then exit 0; fi
             sleep 3
           done
           exit 1

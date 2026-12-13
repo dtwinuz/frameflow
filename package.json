@@ -1,0 +1,11 @@
+{
+  "name": "frameflow",
+  "private": true,
+  "type": "module",
+  "engines": {"node": ">=24"},
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server/src/index.js",
+    "dev": "DEV_LOGIN=1 PUBLIC_ORIGIN=http://localhost:8080 node --disable-warning=ExperimentalWarning server/src/index.js",
+    "test": "node --disable-warning=ExperimentalWarning --test \"server/test/*.test.js\""
+  }
+}

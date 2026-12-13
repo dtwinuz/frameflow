@@ -1,7 +1,0 @@
-V46 — BACKUP FIRST / AVVAL BACKUP
-1. Save FrameFlow_V45_BACKUP.zip.
-2. Sign in as Admin on the currently deployed site. Settings > Data backup. Pause edits while exporting.
-3. Verify JSON and TXT files and counts. If export fails, do not deploy.
-4. firebase deploy --only hosting --project frame-flow-uz
-5. Ctrl+F5. Verify All Team date filter before and after member selection.
-Private data: store securely. No automatic restore or Firebase Auth backup. Code rollback: deploy previous ZIP hosting.
