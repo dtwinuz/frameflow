@@ -1,0 +1,40 @@
+name: Test FrameFlow V47 (Preview)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: frameflow-v47-preview
+  cancel-in-progress: false
+
+jobs:
+  preview:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: v47-performance
+          persist-credentials: false
+      - name: Check preview files
+        run: |
+          test -s public/index.html
+          test -s public/firebase-config.js
+          node -e "const c=require('./firebase.json'); if(c.hosting.site !== 'frame-flow-uz' || c.hosting.public !== 'public') process.exit(1)"
+      - name: Deploy preview only (not live)
+        id: preview
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_FRAME_FLOW_UZ }}
+          projectId: frame-flow-uz
+          channelId: v47-test
+          expires: 7d
+      - name: Display preview link
+        env:
+          PREVIEW_URL: ${{ steps.preview.outputs.details_url }}
+          PREVIEW_URLS: ${{ steps.preview.outputs.urls }}
+        run: |
+          printf '## V47 preview\n\n%s\n\n%s\n\nUses production Firebase data. Read-only testing only.\n' "$PREVIEW_URL" "$PREVIEW_URLS" >> "$GITHUB_STEP_SUMMARY"
