@@ -45,7 +45,7 @@ export function createTelegram({store, token, site, fetchImpl = fetch, log = con
     const secret = createHmac('sha256', 'WebAppData').update(token).digest();
     const want = Buffer.from(createHmac('sha256', secret).update(check).digest('hex')), have = Buffer.from(got);
     if (have.length !== want.length || !timingSafeEqual(have, want)) throw new CallError('unauthenticated', 'Telegram imzosi tasdiqlanmadi.', 401);
-    if (!(Date.now() / 1000 - Number(params.get('auth_date')) < 86400)) throw new CallError('unauthenticated', 'Telegram sessiyasi eskirgan. Mini App’ni qayta oching.', 401);
+    if (!(Date.now() / 1000 - Number(params.get('auth_date')) < 3600)) throw new CallError('unauthenticated', 'Telegram sessiyasi eskirgan. Mini App’ni qayta oching.', 401);
     let tgUser;
     try { tgUser = JSON.parse(params.get('user') || ''); } catch { /* quyida */ }
     if (!Number.isSafeInteger(tgUser?.id)) throw new CallError('unauthenticated', 'Telegram foydalanuvchisi topilmadi.', 401);
@@ -53,7 +53,7 @@ export function createTelegram({store, token, site, fetchImpl = fetch, log = con
     if (!p || read('telegramLinks', uid)?.chatId !== String(tgUser.id)) {
       throw new CallError('unauthenticated', 'Telegram saytga ulanmagan. Avval brauzerda Google bilan kiring: Profil → Telegram → Ulash.', 401);
     }
-    return {uid, email: String(p.email || '').toLowerCase()};
+    return {uid, email: String(p.email || '').toLowerCase(), chatId: String(tgUser.id)};
   }
 
   /** Brauzerdagi Telegram oynasi: status | setup | link | unlink. */
