@@ -1,19 +1,23 @@
 # VPS: /opt/frameflow/docker-compose.yml
-# FRAMEFLOW_TAG /opt/frameflow/.env faylida (repo'da emas).
+# FRAMEFLOW_TAG va sozlamalar /opt/frameflow/.env faylida (repo'da emas):
+#   GOOGLE_CLIENT_ID, PUBLIC_ORIGIN, ADMIN_EMAILS, TELEGRAM_BOT_TOKEN, BACKUP_DAYS
 services:
   frameflow:
     image: frameflow:${FRAMEFLOW_TAG:?FRAMEFLOW_TAG .env faylida bo'lishi kerak}
     container_name: frameflow
     restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+    volumes:
+      - ./data:/data
     read_only: true
     tmpfs:
       - /tmp
-      - /data
-      - /config
     security_opt:
       - no-new-privileges:true
-    mem_limit: 64m
-    cpus: 0.5
+    mem_limit: 192m
+    cpus: 1.0
     logging:
       driver: json-file
       options:
