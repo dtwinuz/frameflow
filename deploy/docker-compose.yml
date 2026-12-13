@@ -1,0 +1,29 @@
+# VPS: /opt/frameflow/docker-compose.yml
+# FRAMEFLOW_TAG /opt/frameflow/.env faylida (repo'da emas).
+services:
+  frameflow:
+    image: frameflow:${FRAMEFLOW_TAG:?FRAMEFLOW_TAG .env faylida bo'lishi kerak}
+    container_name: frameflow
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /data
+      - /config
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 64m
+    cpus: 0.5
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    networks:
+      - edge
+
+# dtwin edge Caddy shu tarmoqda: frameflow.dtwin.uz -> frameflow:8080
+networks:
+  edge:
+    external: true
+    name: dtwin-prod_default

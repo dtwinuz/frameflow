@@ -1,0 +1,10 @@
+# dtwin edge Caddy'dagi blok (dtwinuz/dtwin repo, deploy/Caddyfile). Bu faylning o'zi ishlatilmaydi — ma'lumot uchun.
+{$FRAMEFLOW_ADDRESS:frameflow.dtwin.uz} {
+	import access_log
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+	reverse_proxy frameflow:8080
+}
