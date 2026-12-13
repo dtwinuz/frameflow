@@ -237,3 +237,51 @@ test('Telegram API: ulanish uzilsa qayta urinadi, timeout’da qayta yubormaydi'
   await assert.rejects(createTelegram({store, token: TOKEN, site: 'https://frameflow.test', fetchImpl: timeout, log: {error() {}}}).setup());
   assert.equal(slow, 1);
 });
+
+test('qayta yuborish: ketmagan xabar keyinroq ketadi, eskirgani o‘tkaziladi, 24 soatdan keyin Admin ogohlantiriladi', async () => {
+  store.apply([
+    {col: 'telegramLinks', id: L.uid, data: {chatId: '444'}}, {col: 'telegramChats', id: '444', data: {uid: L.uid}},
+    {col: 'telegramLinks', id: A.uid, data: {chatId: '555'}}, {col: 'telegramChats', id: '555', data: {uid: A.uid}},
+  ]);
+  const t = {...task(), owner: L.uid, status: 'open'};
+  store.apply([{col: 'tasks', id: 'r1', data: t}, {col: 'tasks', id: 'r2', data: t}]);
+  const down = async () => { throw Object.assign(new Error('t'), {name: 'TimeoutError'}); };
+  const tgDown = createTelegram({store, token: TOKEN, site: 'https://frameflow.test', fetchImpl: down, log: {error() {}}});
+  await tgDown.taskWritten('ev-r1', 'r1', null, t);
+  await tgDown.taskWritten('ev-r2', 'r2', null, t);
+  assert.equal(tgDown.stats().pending, 2);
+
+  const got = [];
+  const up = async (url, init) => { got.push(JSON.parse(init.body)); return {ok: true, status: 200, json: async () => ({ok: true, result: true})}; };
+  const tg = createTelegram({store, token: TOKEN, site: 'https://frameflow.test', fetchImpl: up, log: {error() {}}});
+  assert.deepEqual(await tg.retryFailed(Date.now()), {resent: 0, gaveUp: 0}); // hali vaqti emas (5 daqiqa)
+  store.apply([{col: 'tasks', id: 'r2', data: {...t, owner: A.uid}}]); // r2 boshqaga o'tdi — eski xabar endi kerak emas
+  assert.deepEqual(await tg.retryFailed(Date.now() + 6 * 60e3), {resent: 1, gaveUp: 0});
+  assert.equal(got.length, 1);
+  assert.equal(got[0].chat_id, '444');
+  assert.match(got[0].text, /Sizda yangi vazifa bor/);
+  assert.deepEqual(tg.stats(), {pending: 0, gaveup: 0});
+
+  // 24 soatdan oshgan yetkazilmagan xabar — voz kechiladi, Admin'ga bitta ogohlantirish
+  await tgDown.taskWritten('ev-r3', 'r1', null, {...t});
+  got.length = 0;
+  assert.deepEqual(await tg.retryFailed(Date.now() + 25 * 3600e3), {resent: 0, gaveUp: 1});
+  assert.equal(got.length, 1);
+  assert.equal(got[0].chat_id, '555');
+  assert.match(got[0].text, /yetkazilmadi/);
+  assert.equal(tg.stats().gaveup, 1);
+});
+
+test('health: DB, Telegram navbati va zaxira ma’lumoti', async () => {
+  const h = await (await fetch(base + '/api/health')).json();
+  assert.equal(h.ok, true);
+  assert.equal(typeof h.telegram.pending, 'number');
+  const withBackup = createApp({store, telegram, log: {error() {}, info() {}}, verify: async () => null, health: () => ({backup: {localHours: 1, offsiteHours: 3}}),
+    config: {googleClientId: 'cid', adminEmails: new Set(), secureCookies: false, devLogin: false, staticDir: path.resolve(import.meta.dirname, '../../public')}});
+  const srv = http.createServer(withBackup.handler);
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  try {
+    const j = await (await fetch(`http://127.0.0.1:${srv.address().port}/api/health`)).json();
+    assert.deepEqual(j.backup, {localHours: 1, offsiteHours: 3});
+  } finally { srv.close(); }
+});

@@ -75,7 +75,7 @@ function compare(a, op, b) {
   return op === '<' ? a < b : op === '<=' ? a <= b : op === '>' ? a > b : a >= b;
 }
 
-export function createApp({store, config, verify, telegram, log = console}) {
+export function createApp({store, config, verify, telegram, log = console, health = () => ({})}) {
   const getter = (col, id) => store.get(col, id)?.data ?? null;
   const clients = new Set();
   const staticRoot = path.resolve(config.staticDir);
@@ -225,7 +225,12 @@ export function createApp({store, config, verify, telegram, log = console}) {
     res.setHeader('content-security-policy', "frame-ancestors 'self' https://web.telegram.org");
     res.setHeader('referrer-policy', 'strict-origin-when-cross-origin');
 
-    if (pathname === '/api/health') return send(res, 200, {ok: true});
+    if (pathname === '/api/health') {
+      // 503 faqat DB ishlamasa (deploy rollback shunga qaraydi); qolgani tashqi monitor uchun ma'lumot.
+      let db = true;
+      try { store.count(); } catch { db = false; }
+      return send(res, db ? 200 : 503, {ok: db, ...(db ? {telegram: telegram.stats(), ...health()} : {})});
+    }
     if (pathname === '/telegram-webhook' && method === 'POST') {
       const body = await readBody(req).catch(() => ({}));
       res.writeHead(await telegram.webhook(req.headers['x-telegram-bot-api-secret-token'], body)); res.end();

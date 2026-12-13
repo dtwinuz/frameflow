@@ -28,6 +28,12 @@ GOOGLE_CLIENT_ID=... npm run dev   # http://localhost:8080, DEV_LOGIN=1: POST /a
 - Telegram webhook va bot menyusidagi Mini App tugmasi server ishga tushganda o'zi sozlanadi.
 - Mini App'da kirish: foydalanuvchi avval brauzerda Google bilan kirib, Profil → Telegram → Ulash qiladi; keyin bot ichida Google'siz ochiladi.
 
+## Zaxira, monitoring, qayta yuborish
+
+- **Zaxira:** server har kuni `/data/backups/` ga nusxa oladi (14 kun). Serverdan tashqari nusxa: `deploy/backup.sh` (VPS `/opt/frameflow/backup.sh`, cron 02:50 Toshkent) bazani AES-256 bilan shifrlab private `dtwinuz/frameflow-backups` ga yuboradi (30 kun). Tiklash usuli o'sha repodagi `RESTORE.md` da. Xato bo'lsa Admin'ga Telegram xabari boradi.
+- **Monitoring:** `.github/workflows/monitor.yml` har 10 daqiqada `/api/health`, bot webhook'i va zaxira yoshini tekshiradi; muammo boshlanganda, o'zgarganda, har 2 soatda va tiklanganda `ALERT_CHAT_IDS` ga xabar beradi (secret'lar: `TELEGRAM_BOT_TOKEN`, `ALERT_CHAT_IDS`).
+- **Bildirishnomalar:** ketmay qolgan Telegram xabari 24 soat davomida qayta yuboriladi (5, 10, 20, 40, 60 daqiqa...); vazifa holati o'zgargan bo'lsa yuborilmaydi; 24 soatdan keyin Admin ogohlantiriladi.
+
 ## Eski Firebase ma'lumotlarini ko'chirish
 
 Eski saytda Admin: Sozlamalar → Data backup → JSON fayl. Keyin VPS'da:
