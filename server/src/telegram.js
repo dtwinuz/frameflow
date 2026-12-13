@@ -15,11 +15,17 @@ export function createTelegram({store, token, site, fetchImpl = fetch, log = con
 
   async function api(method, body = {}) {
     let res, data;
-    try {
-      res = await fetchImpl(`https://api.telegram.org/bot${token}/${method}`, {
-        method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body), signal: AbortSignal.timeout(12000),
-      });
-    } catch { throw new Error('Telegram network request failed'); }
+    // Ulanish uzilsa (javob kelmagan) 3 marta urinadi; timeout'da qaytarmaydi, aks holda xabar ikki marta borishi mumkin.
+    for (let attempt = 1; !res; attempt++) {
+      try {
+        res = await fetchImpl(`https://api.telegram.org/bot${token}/${method}`, {
+          method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body), signal: AbortSignal.timeout(12000),
+        });
+      } catch (e) {
+        if (attempt >= 3 || e?.name === 'TimeoutError') throw new Error('Telegram network request failed');
+        await new Promise(r => setTimeout(r, attempt * 1000));
+      }
+    }
     try { data = await res.json(); } catch { throw new Error('Telegram response invalid'); }
     if (!res.ok || !data.ok) throw new Error(`Telegram API error ${data.error_code || res.status}`);
     return data.result;

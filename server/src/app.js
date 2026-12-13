@@ -80,7 +80,10 @@ export function createApp({store, config, verify, telegram, log = console}) {
   const clients = new Set();
   const staticRoot = path.resolve(config.staticDir);
 
-  const sessionCookie = (token, maxAge) => `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${config.secureCookies ? '; Secure' : ''}`;
+  // Telegram Web/Desktop Mini App'ni web.telegram.org ichidagi iframe'da ochadi: u yerda Lax cookie saqlanmaydi,
+  // shuning uchun Telegram sessiyasi Partitioned (CHIPS) cookie oladi. CSRF'dan x-ff sarlavhasi himoya qiladi.
+  const sessionCookie = (token, maxAge, embedded = false) => `${COOKIE}=${token}; Path=/; HttpOnly; Max-Age=${maxAge}`
+    + (embedded && config.secureCookies ? '; SameSite=None; Secure; Partitioned' : `; SameSite=Lax${config.secureCookies ? '; Secure' : ''}`);
   const findSession = token => {
     const s = store.sessions.find(token, SESSION_MS);
     if (s?.tg && getter('telegramLinks', s.uid)?.chatId !== s.tg) { store.sessions.remove(token); return null; }
@@ -246,7 +249,7 @@ export function createApp({store, config, verify, telegram, log = console}) {
     if (pathname === '/api/auth/telegram' && method === 'POST') {
       const body = await readBody(req), u = telegram.miniAppUser(body.initData);
       const token = store.sessions.create(u.uid, u.email, SESSION_MS, u.chatId);
-      return send(res, 200, {user: {uid: u.uid, email: u.email}}, {'set-cookie': sessionCookie(token, SESSION_MS / 1000)});
+      return send(res, 200, {user: {uid: u.uid, email: u.email}}, {'set-cookie': sessionCookie(token, SESSION_MS / 1000, true)});
     }
     if (pathname === '/api/auth/dev' && method === 'POST' && config.devLogin) {
       const body = await readBody(req), email = String(body.email || '').toLowerCase();
@@ -255,7 +258,7 @@ export function createApp({store, config, verify, telegram, log = console}) {
     }
     if (pathname === '/api/auth/logout' && method === 'POST') {
       store.sessions.remove(cookieValue(req, COOKIE));
-      return send(res, 200, {ok: true}, {'set-cookie': sessionCookie('', 0)});
+      return send(res, 200, {ok: true}, {'set-cookie': [sessionCookie('', 0), sessionCookie('', 0, true)]});
     }
 
     const session = requireSession(req);
