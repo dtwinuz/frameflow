@@ -81,13 +81,19 @@ export function createApp({store, config, verify, telegram, log = console}) {
   const staticRoot = path.resolve(config.staticDir);
 
   const sessionCookie = (token, maxAge) => `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${config.secureCookies ? '; Secure' : ''}`;
-  const sessionOf = req => store.sessions.find(cookieValue(req, COOKIE), SESSION_MS);
+  const findSession = token => {
+    const s = store.sessions.find(token, SESSION_MS);
+    if (s?.tg && getter('telegramLinks', s.uid)?.chatId !== s.tg) { store.sessions.remove(token); return null; }
+    return s;
+  };
+  const sessionOf = req => findSession(cookieValue(req, COOKIE));
   const requireSession = req => sessionOf(req) ?? fail(401, 'unauthenticated', 'Qayta kiring.');
 
   function broadcast(changes) {
     const pub = changes.filter(c => PUBLIC_COLLECTIONS.has(c.col));
     if (!pub.length) return;
     for (const client of clients) {
+      if (!findSession(client.token)) { clients.delete(client); client.res.end(); continue; }
       const ctx = context(client.session, getter);
       const out = [];
       for (const c of pub) {
@@ -122,8 +128,19 @@ export function createApp({store, config, verify, telegram, log = console}) {
     log.info?.(`admin bootstrap: ${email}`);
   }
 
+  // uid Google sub'ga bog'lanadi; email bo'yicha faqat hali hech kimga bog'lanmagan (import qilingan) akkaunt bir marta olinadi.
+  function uidFor(g) {
+    const bound = getter('googleSubs', g.sub)?.uid;
+    if (bound) return bound;
+    const byEmail = store.userIdByEmail(g.email);
+    const claimed = byEmail && store.list('googleSubs').some(r => r.data.uid === byEmail);
+    const uid = byEmail && !claimed ? byEmail : 'g' + g.sub;
+    store.apply([{col: 'googleSubs', id: g.sub, data: {uid, email: g.email, at: Date.now()}}]);
+    return uid;
+  }
+
   function login(res, g) {
-    const uid = store.userIdByEmail(g.email) ?? 'g' + g.sub;
+    const uid = uidFor(g);
     ensureAdmin(uid, g.email, g);
     const token = store.sessions.create(uid, g.email, SESSION_MS);
     send(res, 200, {user: {uid, email: g.email}}, {'set-cookie': sessionCookie(token, SESSION_MS / 1000)});
@@ -134,6 +151,7 @@ export function createApp({store, config, verify, telegram, log = console}) {
     if (reads.length > 500 || writes.length > 500 || !writes.length) fail(400, 'invalid-argument', 'Yozuvlar soni noto‘g‘ri.');
     for (const r of reads) {
       checkPath(r?.col, r?.id);
+      if (!canRead(context(session, getter), 'get', r.col, r.id, getter(r.col, r.id))) fail(403, 'permission-denied', 'Ruxsat yo‘q.');
       if ((store.get(r.col, r.id)?.ver ?? 0) !== r.ver) fail(409, 'aborted', 'Ma’lumot boshqa joyda o‘zgardi.');
     }
     const originals = new Map(), staged = new Map();
@@ -173,7 +191,7 @@ export function createApp({store, config, verify, telegram, log = console}) {
   function events(req, res, session) {
     res.writeHead(200, {'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no'});
     res.write(`retry: 3000\ndata: ${JSON.stringify({seq: store.seq(), changes: []})}\n\n`);
-    const client = {res, session};
+    const client = {res, session, token: cookieValue(req, COOKIE)};
     clients.add(client);
     const ping = setInterval(() => res.write(': ping\n\n'), 25000);
     req.on('close', () => { clearInterval(ping); clients.delete(client); });
@@ -201,7 +219,7 @@ export function createApp({store, config, verify, telegram, log = console}) {
     const url = new URL(req.url, 'http://local');
     const {pathname} = url, method = req.method;
     res.setHeader('x-content-type-options', 'nosniff');
-    res.setHeader('x-frame-options', 'DENY');
+    res.setHeader('content-security-policy', "frame-ancestors 'self' https://web.telegram.org");
     res.setHeader('referrer-policy', 'strict-origin-when-cross-origin');
 
     if (pathname === '/api/health') return send(res, 200, {ok: true});
@@ -227,13 +245,13 @@ export function createApp({store, config, verify, telegram, log = console}) {
     }
     if (pathname === '/api/auth/telegram' && method === 'POST') {
       const body = await readBody(req), u = telegram.miniAppUser(body.initData);
-      const token = store.sessions.create(u.uid, u.email, SESSION_MS);
-      return send(res, 200, {user: u}, {'set-cookie': sessionCookie(token, SESSION_MS / 1000)});
+      const token = store.sessions.create(u.uid, u.email, SESSION_MS, u.chatId);
+      return send(res, 200, {user: {uid: u.uid, email: u.email}}, {'set-cookie': sessionCookie(token, SESSION_MS / 1000)});
     }
     if (pathname === '/api/auth/dev' && method === 'POST' && config.devLogin) {
       const body = await readBody(req), email = String(body.email || '').toLowerCase();
       if (!/^[^@\s]+@[^@\s]+$/.test(email)) fail(400, 'invalid-argument', 'Email noto‘g‘ri.');
-      return login(res, {sub: 'dev-' + email, email, first: body.first || '', last: body.last || ''});
+      return login(res, {sub: 'dev-' + (typeof body.sub === 'string' ? body.sub : email), email, first: body.first || '', last: body.last || ''});
     }
     if (pathname === '/api/auth/logout' && method === 'POST') {
       store.sessions.remove(cookieValue(req, COOKIE));

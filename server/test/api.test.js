@@ -181,3 +181,26 @@ test('Telegram ulash: link → /start kod → bog‘lanadi', async () => {
   assert.equal(store.get('telegramLinks', L.uid).data.chatId, '333');
   assert.equal((await lead.post('/api/fn/telegramAccount', {data: {action: 'status'}})).json.result.connected, true);
 });
+
+test('review: commit reads ruxsatsiz hujjat borligini sizdirmaydi', async () => {
+  const stranger = client(); await stranger.login('stranger@x.uz');
+  const r = await stranger.post('/api/db/commit', {reads: [{col: 'tasks', id: 't1', ver: 0}], writes: [set('deadlines', 'z', {project: 'x', episode: 1, due: '2026-01-01'})]});
+  assert.equal(r.status, 403);
+});
+
+test('review: Telegram uzilsa Mini App sessiyasi ham bekor bo‘ladi', async () => {
+  const c = client();
+  assert.equal((await c.post('/api/auth/telegram', {initData: initData({id: 333})})).status, 200);
+  assert.equal((await c.get('/api/auth/me')).json.user.uid, L.uid);
+  assert.equal((await lead.post('/api/fn/telegramAccount', {data: {action: 'unlink'}})).status, 200);
+  assert.equal((await c.get('/api/auth/me')).json.user, null);
+});
+
+test('review: uid Google sub’ga bog‘lanadi, email qayta ishlatilsa eski akkaunt olinmaydi', async () => {
+  const sub = store.get('googleSubs', 'dev-lead@x.uz').data.uid;
+  assert.equal(sub, L.uid);
+  // shu email boshqa Google akkauntda (boshqa sub) — eski uid'ni ololmaydi
+  const res = await fetch(base + '/api/auth/dev', {method: 'POST', headers: {'content-type': 'application/json', 'x-ff': '1'}, body: JSON.stringify({email: 'LEAD@x.uz', sub: 'other'})});
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).user.uid, 'gdev-other');
+});

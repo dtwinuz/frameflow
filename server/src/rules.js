@@ -200,9 +200,9 @@ export function canWrite(c, col, id, before, after) {
           && !n.admin && !n.supervisor && !dget(n, 'artist', false) && !dget(n, 'historyHidden', false);
         return validUser(n) && (
           (c.self(id) && !['blocked', 'archived'].includes(o.status) && onlyAffects(n, o, ['first', 'last', 'photo']) && size(n.first) > 0 && size(n.last) > 0)
-          || (c.self(id) && o.status === 'revoked' && !o.admin && !o.supervisor && n.status === 'pending' && !n.admin && !n.supervisor
+          || (c.self(id) && o.status === 'revoked' && isBool(o.admin) && isBool(o.supervisor) && !o.admin && !o.supervisor && n.status === 'pending' && !n.admin && !n.supervisor
             && onlyAffects(n, o, ['status', 'historyHidden']) && !dget(n, 'historyHidden', false))
-          || (!c.self(id) && (c.admin() || (c.supervisor() && !o.admin && !o.supervisor))
+          || (!c.self(id) && isBool(o.admin) && isBool(o.supervisor) && (c.admin() || (c.supervisor() && !o.admin && !o.supervisor))
             && onlyAffects(n, o, ['status', 'admin', 'supervisor', 'historyHidden']) && (
               (['pending', 'revoked', 'archived'].includes(o.status) && n.status === 'active' && !n.admin && !n.supervisor)
               || (['active', 'pending'].includes(o.status) && n.status === 'revoked')

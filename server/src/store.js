@@ -12,6 +12,8 @@ export function openStore(file) {
     CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, uid TEXT NOT NULL, email TEXT NOT NULL, created INTEGER NOT NULL, expires INTEGER NOT NULL);
   `);
+  // Telegram Mini App orqali ochilgan sessiya qaysi chat'ga bog'langanini saqlaydi (uzilsa sessiya ham bekor).
+  if (!db.prepare('PRAGMA table_info(sessions)').all().some(c => c.name === 'tg')) db.exec("ALTER TABLE sessions ADD COLUMN tg TEXT NOT NULL DEFAULT ''");
   const q = {
     get: db.prepare('SELECT data, ver FROM docs WHERE col = ? AND id = ?'),
     list: db.prepare('SELECT id, data, ver FROM docs WHERE col = ? ORDER BY id'),
@@ -21,8 +23,8 @@ export function openStore(file) {
     seqSet: db.prepare("INSERT INTO meta (k, v) VALUES ('seq', ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v"),
     byEmail: db.prepare("SELECT id FROM docs WHERE col = 'users' AND lower(json_extract(data, '$.email')) = ? ORDER BY id LIMIT 1"),
     count: db.prepare('SELECT COUNT(*) AS n FROM docs'),
-    sessionAdd: db.prepare('INSERT INTO sessions (hash, uid, email, created, expires) VALUES (?, ?, ?, ?, ?)'),
-    sessionGet: db.prepare('SELECT uid, email, expires FROM sessions WHERE hash = ? AND expires > ?'),
+    sessionAdd: db.prepare('INSERT INTO sessions (hash, uid, email, created, expires, tg) VALUES (?, ?, ?, ?, ?, ?)'),
+    sessionGet: db.prepare('SELECT uid, email, expires, tg FROM sessions WHERE hash = ? AND expires > ?'),
     sessionExtend: db.prepare('UPDATE sessions SET expires = ? WHERE hash = ?'),
     sessionDel: db.prepare('DELETE FROM sessions WHERE hash = ?'),
     sessionPurge: db.prepare('DELETE FROM sessions WHERE expires <= ?'),
@@ -63,9 +65,9 @@ export function openStore(file) {
       }
     },
     sessions: {
-      create(uid, email, ttlMs) {
+      create(uid, email, ttlMs, tg = '') {
         const token = crypto.randomBytes(32).toString('base64url'), now = Date.now();
-        q.sessionAdd.run(hash(token), uid, email, now, now + ttlMs);
+        q.sessionAdd.run(hash(token), uid, email, now, now + ttlMs, tg);
         return token;
       },
       find(token, ttlMs) {
@@ -73,7 +75,7 @@ export function openStore(file) {
         const h = hash(token), now = Date.now(), row = q.sessionGet.get(h, now);
         if (!row) return null;
         if (row.expires - now < ttlMs / 2) q.sessionExtend.run(now + ttlMs, h);
-        return {uid: row.uid, email: row.email};
+        return {uid: row.uid, email: row.email, tg: row.tg};
       },
       remove: token => token && q.sessionDel.run(hash(token)),
       purge: () => q.sessionPurge.run(Date.now()),
