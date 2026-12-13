@@ -1,0 +1,48 @@
+name: monitor
+# Har 10 daqiqada frameflow.dtwin.uz, bot webhook va zaxira yoshini tekshiradi; muammo bo'lsa Admin Telegram'iga.
+# Public repo: Actions daqiqalari bepul. Eslatma: GitHub 60 kun commit bo'lmasa schedule'ni o'chiradi.
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write   # faqat eski monitor-* cache yozuvlarini o'chirish uchun
+
+concurrency:
+  group: monitor
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: deploy/monitor.sh
+          sparse-checkout-cone-mode: false
+      - uses: actions/cache/restore@v4
+        with:
+          path: .monitor
+          key: monitor-${{ github.run_id }}
+          restore-keys: monitor-
+      - name: Tekshirish
+        env:
+          TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          ALERT_CHAT_IDS: ${{ secrets.ALERT_CHAT_IDS }}
+        run: bash deploy/monitor.sh
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: .monitor
+          key: monitor-${{ github.run_id }}
+      - name: Eski holat yozuvlarini tozalash
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEEP: monitor-${{ github.run_id }}
+        run: |
+          gh cache list -R "$GITHUB_REPOSITORY" --key monitor- --limit 100 --json id,key \
+            --jq ".[] | select(.key != \"$KEEP\") | .id" | xargs -r -n1 gh cache delete -R "$GITHUB_REPOSITORY" || true

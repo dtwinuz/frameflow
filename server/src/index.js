@@ -25,7 +25,16 @@ const config = {
   staticDir: env.STATIC_DIR || path.resolve(here, '../../public'),
 };
 const telegram = createTelegram({store, token: env.TELEGRAM_BOT_TOKEN || '', site: ORIGIN});
-const app = createApp({store, config, telegram, verify: token => verifyAccessToken(token, {clientId: config.googleClientId})});
+const BACKUP_DIR = path.join(DATA_DIR, 'backups');
+// Zaxira yoshi (soat): lokal — shu jarayonning kunlik nusxasi; offsite — VPS'dagi deploy/backup.sh yozadigan belgi.
+const ageHours = ms => (ms ? Math.round((Date.now() - ms) / 360e3) / 10 : null);
+function health() {
+  let local = 0, offsite = 0;
+  try { for (const f of fs.readdirSync(BACKUP_DIR)) if (/^frameflow-\d{8}\.db$/.test(f)) local = Math.max(local, fs.statSync(path.join(BACKUP_DIR, f)).mtimeMs); } catch { /* yo'q */ }
+  try { offsite = Date.parse(JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'offsite-backup.json'), 'utf8')).at) || 0; } catch { /* hali yo'q */ }
+  return {backup: {localHours: ageHours(local), offsiteHours: ageHours(offsite)}};
+}
+const app = createApp({store, config, telegram, health, verify: token => verifyAccessToken(token, {clientId: config.googleClientId})});
 
 function dailyBackup() {
   try {
@@ -37,10 +46,12 @@ function dailyBackup() {
     store.sessions.purge();
   } catch (e) {
     console.error('backup failed', e.message);
+    telegram.alertAdmins('local-backup', '⚠️ FrameFlow: lokal zaxira olinmadi — ' + e.message).catch(() => {});
   }
 }
 dailyBackup();
 setInterval(dailyBackup, 3600 * 1000).unref();
+setInterval(() => telegram.retryFailed().then(r => { if (r.resent || r.gaveUp) console.log('telegram retry', JSON.stringify(r)); }, e => console.error('telegram retry:', e.message)), 60e3).unref();
 
 if (telegram.enabled) telegram.setup().then(() => console.log('telegram: webhook + menu tayyor'), e => console.error('telegram setup:', e.message));
 

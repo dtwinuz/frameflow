@@ -154,29 +154,97 @@ export function createTelegram({store, token, site, fetchImpl = fetch, log = con
     return out;
   }
 
+  /** Xabar hali o'rinlimi (vazifa holati o'zgarmaganmi) — bo'lsa qabul qiluvchining chat id'si. */
+  function recipient(kind, uid, taskId) {
+    const person = read('users', uid), link = read('telegramLinks', uid), now = read('tasks', taskId);
+    if (!now || now.deleted || person?.status !== 'active' || !link?.chatId) return null;
+    if (kind === 'assigned' && (now.owner !== uid || now.status !== 'open')) return null;
+    if (kind === 'review' && (!person.supervisor || now.status !== 'review' || (now.approver || now.creator) !== uid)) return null;
+    return link.chatId;
+  }
+
+  /** Bitta xabarni yuboradi va natijani telegramEvents'ga yozadi (sent | failed | skipped). */
+  async function deliver(claimId, ev) {
+    const chatId = recipient(ev.kind, ev.uid, ev.taskId), attempts = (ev.attempts || 0) + 1;
+    if (!chatId) return void store.apply([{col: 'telegramEvents', id: claimId, data: {...ev, state: 'skipped', at: Date.now()}}]);
+    store.apply([{col: 'telegramEvents', id: claimId, data: {...ev, state: 'sending', attempts, at: Date.now()}}]);
+    let state = 'sent';
+    try {
+      await send(chatId, ev.kind === 'assigned'
+        ? '🔔 Sizda yangi vazifa bor!\nVazifani ko‘rish uchun saytga kiring.'
+        : '📋 Sizda tasdiqlash uchun yangi vazifa bor!');
+    } catch {
+      state = 'failed';
+      log.error('Telegram notification failed', ev.kind, 'attempt', attempts);
+    }
+    store.apply([{col: 'telegramEvents', id: claimId, data: {...ev, state, attempts, at: Date.now()}}]);
+    return state;
+  }
+
   /** Vazifa yozilgandan keyin (commit tugagach) chaqiriladi; xatolar saytni to'xtatmaydi. */
   async function taskWritten(eventId, taskId, before, after) {
     if (!enabled) return;
     for (const n of notifications(before, after)) {
-      const person = read('users', n.uid), link = read('telegramLinks', n.uid), now = read('tasks', taskId);
-      if (!now || now.deleted || person?.status !== 'active' || !link?.chatId) continue;
-      if (n.kind === 'assigned' && (now.owner !== n.uid || now.status !== 'open')) continue;
-      if (n.kind === 'review' && (!person.supervisor || now.status !== 'review' || (now.approver || now.creator) !== n.uid)) continue;
+      if (!recipient(n.kind, n.uid, taskId)) continue;
       const claimId = hash(`${eventId}:${n.kind}:${n.uid}`);
       if (read('telegramEvents', claimId)) continue;
-      store.apply([{col: 'telegramEvents', id: claimId, data: {kind: n.kind, uid: n.uid, state: 'sending', at: Date.now()}}]);
-      let state = 'sent';
-      try {
-        await send(link.chatId, n.kind === 'assigned'
-          ? '🔔 Sizda yangi vazifa bor!\nVazifani ko‘rish uchun saytga kiring.'
-          : '📋 Sizda tasdiqlash uchun yangi vazifa bor!');
-      } catch {
-        state = 'failed';
-        log.error('Telegram notification failed', n.kind);
-      }
-      store.apply([{col: 'telegramEvents', id: claimId, data: {kind: n.kind, uid: n.uid, state, at: Date.now(), finishedAt: Date.now()}}]);
+      await deliver(claimId, {kind: n.kind, uid: n.uid, taskId, created: Date.now(), attempts: 0});
     }
   }
 
-  return {enabled, setup, miniAppUser, account, webhook, taskWritten};
+  // Ketmay qolgan xabarlar: 24 soat ichida, oraliq 5, 10, 20, 40, 60, 60... daqiqa.
+  // 'sending' 10 daqiqadan ko'p tursa (jarayon yiqilgan) — u ham qayta yuboriladi.
+  const RETRY_WINDOW = 24 * 3600e3, STALE_SENDING = 10 * 60e3, KEEP_EVENTS = 30 * 24 * 3600e3;
+  const backoff = attempts => Math.min(5 * 60e3 * 2 ** Math.max(attempts - 1, 0), 3600e3);
+  let retrying = false;
+  async function retryFailed(now = Date.now()) {
+    if (!enabled || retrying) return {resent: 0, gaveUp: 0};
+    retrying = true;
+    let resent = 0, gaveUp = 0;
+    try {
+      for (const {id, data: ev} of store.list('telegramEvents')) {
+        const created = ev.created ?? ev.at;
+        if (['sent', 'skipped', 'gaveup'].includes(ev.state)) {
+          if (now - ev.at > KEEP_EVENTS) store.apply([{col: 'telegramEvents', id, data: null}]);
+          continue;
+        }
+        const due = ev.state === 'failed' ? now - ev.at >= backoff(ev.attempts || 1) : now - ev.at >= STALE_SENDING;
+        if (!due) continue;
+        if (!ev.taskId || now - created > RETRY_WINDOW) {
+          store.apply([{col: 'telegramEvents', id, data: {...ev, state: 'gaveup', at: now}}]);
+          gaveUp++;
+          continue;
+        }
+        if (await deliver(id, ev) === 'sent') resent++;
+      }
+    } finally { retrying = false; }
+    if (gaveUp) await alertAdmins('notify-gaveup', `⚠️ FrameFlow: ${gaveUp} ta Telegram bildirishnoma 24 soat ichida yetkazilmadi.`);
+    return {resent, gaveUp};
+  }
+
+  /** Ogohlantirish: Telegram'i ulangan faol Admin'larga. Bir xil kalit 1 soatda bir marta. */
+  const alerted = new Map();
+  async function alertAdmins(key, text) {
+    if (!enabled || Date.now() - (alerted.get(key) || 0) < 3600e3) return 0;
+    alerted.set(key, Date.now());
+    let n = 0;
+    for (const {id, data: u} of store.list('users')) {
+      const chatId = u.admin && u.status === 'active' ? read('telegramLinks', id)?.chatId : null;
+      if (!chatId) continue;
+      try { await api('sendMessage', {chat_id: chatId, text}); n++; } catch { log.error('Telegram alert failed', key); }
+    }
+    return n;
+  }
+
+  /** /api/health uchun: yetkazilmagan va voz kechilgan xabarlar soni. */
+  function stats() {
+    const s = {pending: 0, gaveup: 0};
+    for (const {data: ev} of store.list('telegramEvents')) {
+      if (ev.state === 'failed' || ev.state === 'sending') s.pending++;
+      else if (ev.state === 'gaveup') s.gaveup++;
+    }
+    return s;
+  }
+
+  return {enabled, setup, miniAppUser, account, webhook, taskWritten, retryFailed, alertAdmins, stats};
 }
