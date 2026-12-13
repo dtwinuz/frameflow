@@ -1,0 +1,19 @@
+# Konteyner ichidagi Caddy: faqat statik fayllar, TLS edge'da (dtwin Caddy).
+{
+	admin off
+	auto_https off
+}
+
+:8080 {
+	respond /health "ok" 200
+
+	root * /srv
+	encode zstd gzip
+
+	@html path / /index.html
+	header @html Cache-Control "no-cache"
+	header /firebase-config.js Cache-Control "no-cache"
+
+	try_files {path} /index.html
+	file_server
+}

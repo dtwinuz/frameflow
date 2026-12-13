@@ -1,0 +1,70 @@
+name: CI / Deploy
+
+# PR: tekshiruv. main'ga merge: Docker image → frameflow.dtwin.uz ga avtomatik deploy.
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Statik fayllar
+        run: |
+          test -s public/index.html
+          test -s public/firebase-config.js
+          node --check public/firebase-config.js
+      - name: Docker image va smoke
+        run: |
+          docker build -t frameflow:ci .
+          docker run -d --name ff -p 8080:8080 --read-only --tmpfs /data --tmpfs /config frameflow:ci
+          for i in $(seq 20); do curl -fsS http://127.0.0.1:8080/health && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8080/ | grep -q '<html'
+          curl -fsS http://127.0.0.1:8080/firebase-config.js | grep -q frame-flow-uz
+
+  deploy:
+    needs: check
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: production
+      url: https://frameflow.dtwin.uz
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Docker image
+        run: docker build -t "frameflow:${GITHUB_SHA}" .
+      - name: VPS'ga yuborish va ishga tushirish
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          docker save "frameflow:${GITHUB_SHA}" | gzip -6 \
+            | ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o BatchMode=yes "$DEPLOY_HOST" "deploy ${GITHUB_SHA}"
+      - name: Jonli tekshiruv (https orqali)
+        continue-on-error: true
+        run: |
+          for i in $(seq 10); do
+            if curl -fsS https://frameflow.dtwin.uz/health; then exit 0; fi
+            sleep 3
+          done
+          exit 1
