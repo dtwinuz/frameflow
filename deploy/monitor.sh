@@ -35,8 +35,13 @@ if [ -n "${TG_TOKEN:-}" ]; then
     url=$(jq -r '.result.url' <<<"$info"); err=$(jq -r '.result.last_error_date // 0' <<<"$info")
     queued=$(jq -r '.result.pending_update_count // 0' <<<"$info")
     [ "$url" != "$SITE/telegram-webhook" ] && problems+=("bot webhook noto'g'ri: [$url]")
-    [ $((now - err)) -lt 1200 ] && problems+=("bot webhook xatosi: $(jq -r '.result.last_error_message' <<<"$info")")
-    [ "$queued" -ge 20 ] && problems+=("botda ${queued} ta xabar qayta ishlanmay turibdi")
+    # Telegram→VPS ba'zan bitta timeout beradi va o'zi qayta yetkazadi (pending 0) — bu shovqin.
+    # Muammo: yaqinda xato bo'lgan VA hali yetkazilmagan update bor, yoki navbat o'sib ketgan.
+    if [ $((now - err)) -lt 1200 ] && [ "$queued" -gt 0 ]; then
+      problems+=("bot webhook xatosi, ${queued} ta xabar kutyapti: $(jq -r '.result.last_error_message' <<<"$info")")
+    elif [ "$queued" -ge 20 ]; then
+      problems+=("botda ${queued} ta xabar qayta ishlanmay turibdi")
+    fi
   fi
 fi
 
