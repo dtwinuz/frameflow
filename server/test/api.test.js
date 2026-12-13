@@ -204,3 +204,36 @@ test('review: uid Google sub’ga bog‘lanadi, email qayta ishlatilsa eski akka
   assert.equal(res.status, 200);
   assert.equal((await res.json()).user.uid, 'gdev-other');
 });
+
+test('Mini App iframe: HTTPS’da Telegram sessiyasi Partitioned cookie, Google sessiyasi Lax', async () => {
+  const secure = createApp({store, telegram, log: {error() {}, info() {}}, verify: async () => { throw new Error('not used'); },
+    config: {googleClientId: 'cid', adminEmails: new Set(), secureCookies: true, devLogin: true, staticDir: path.resolve(import.meta.dirname, '../../public')}});
+  const srv = http.createServer(secure.handler);
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${srv.address().port}`;
+  const post = (p, body) => fetch(url + p, {method: 'POST', headers: {'content-type': 'application/json', 'x-ff': '1'}, body: JSON.stringify(body)});
+  try {
+    if (!store.get('telegramLinks', L.uid)?.data) store.apply([{col: 'telegramLinks', id: L.uid, data: {chatId: '444'}}, {col: 'telegramChats', id: '444', data: {uid: L.uid}}]);
+    const chat = Number(store.get('telegramLinks', L.uid).data.chatId);
+    const tg = await post('/api/auth/telegram', {initData: initData({id: chat})});
+    assert.equal(tg.status, 200);
+    assert.match(tg.headers.get('set-cookie'), /SameSite=None; Secure; Partitioned/);
+    const dev = await post('/api/auth/dev', {email: 'admin@x.uz'});
+    assert.match(dev.headers.get('set-cookie'), /SameSite=Lax; Secure/);
+    assert.doesNotMatch(dev.headers.get('set-cookie'), /Partitioned/);
+    const out = (await post('/api/auth/logout', {})).headers.getSetCookie();
+    assert.equal(out.length, 2);
+    assert.ok(out.some(c => /Partitioned/.test(c)) && out.every(c => /Max-Age=0/.test(c)));
+  } finally { srv.close(); }
+});
+
+test('Telegram API: ulanish uzilsa qayta urinadi, timeout’da qayta yubormaydi', async () => {
+  let calls = 0;
+  const flaky = async () => { if (++calls < 3) throw new TypeError('fetch failed'); return {ok: true, status: 200, json: async () => ({ok: true, result: true})}; };
+  await createTelegram({store, token: TOKEN, site: 'https://frameflow.test', fetchImpl: flaky, log: {error() {}}}).setup();
+  assert.equal(calls, 4); // setWebhook: 2 xato + 1 muvaffaqiyat, setChatMenuButton: 1
+  let slow = 0;
+  const timeout = async () => { slow++; throw Object.assign(new Error('t'), {name: 'TimeoutError'}); };
+  await assert.rejects(createTelegram({store, token: TOKEN, site: 'https://frameflow.test', fetchImpl: timeout, log: {error() {}}}).setup());
+  assert.equal(slow, 1);
+});
