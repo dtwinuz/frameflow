@@ -1,7 +1,8 @@
 // HTTP API: Google kirish + sessiya, hujjat o'qish/so'rov/tranzaksiya, SSE orqali jonli o'zgarishlar, statik sayt.
 import fs from 'node:fs';
 import path from 'node:path';
-import {canRead, canWrite, context, PUBLIC_COLLECTIONS} from './rules.js';
+import {canRead, canWrite, context, PUBLIC_COLLECTIONS, equal} from './rules.js';
+import {validateBoards63} from './production-rules.js';
 import {AuthError} from './google.js';
 import {CallError} from './telegram.js';
 
@@ -182,6 +183,7 @@ export function createApp({store, config, verify, telegram, log = console, healt
       changes.push({col, id, data: next, before});
     }
     if (!changes.length) return store.seq();
+    if (!validateBoards63(ctx, changes, store, equal)) fail(403, 'permission-denied', 'V63 board yoki Library ruxsati noto‘g‘ri.');
     const applied = store.apply(changes.map(({col, id, data}) => ({col, id, data})));
     const withBefore = applied.map((c, i) => ({...c, before: changes[i].before}));
     broadcast(withBefore);
