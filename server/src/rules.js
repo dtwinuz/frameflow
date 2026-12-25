@@ -1,3 +1,4 @@
+import {collections63, roleFields63, validGroups, mayRead63, mayWrite63} from './production-rules.js';
 // Firestore xavfsizlik qoidalarining (eski firestore.rules) server tomonidagi aniq nusxasi.
 // Har bir o'qish va yozish shu yerdan o'tadi; brauzerdagi tekshiruvlar faqat qulaylik uchun.
 
@@ -50,8 +51,8 @@ const pic = s => isStr(s) && size(s) <= 150000 && (s === '' || full(s, 'data:ima
 
 function validUser(d) {
   return hasAll(d, ['email', 'first', 'last', 'photo', 'status', 'admin', 'supervisor', 'created'])
-    && hasOnly(d, ['email', 'first', 'last', 'photo', 'status', 'admin', 'supervisor', 'created', 'artist', 'historyHidden'])
-    && isStr(d.email) && isStr(d.first) && size(d.first) <= 60 && isStr(d.last) && size(d.last) <= 60 && pic(d.photo)
+    && hasOnly(d, ['email', 'first', 'last', 'photo', 'status', 'admin', 'supervisor', 'created', 'artist', 'historyHidden', 'projectManager', 'modelingLead', 'libraryEdit', 'shotAreas'])
+    && roleFields63(d) && isStr(d.email) && isStr(d.first) && size(d.first) <= 60 && isStr(d.last) && size(d.last) <= 60 && pic(d.photo)
     && ['pending', 'active', 'revoked', 'blocked', 'archived'].includes(d.status)
     && isBool(dget(d, 'artist', false)) && isBool(dget(d, 'historyHidden', false))
     && (!dget(d, 'historyHidden', false) || d.status === 'revoked')
@@ -129,7 +130,7 @@ function taskRules(c) {
 
 function validEmployee(c, d, id) {
   return hasAll(d, ['first', 'last', 'email', 'photo', 'department', 'position', 'start', 'required', 'status', 'end', 'linked', 'created'])
-    && hasOnly(d, ['first', 'last', 'email', 'photo', 'department', 'position', 'start', 'required', 'status', 'end', 'linked', 'created', 'attendanceRev'])
+    && hasOnly(d, ['first', 'last', 'email', 'photo', 'department', 'position', 'start', 'required', 'status', 'end', 'linked', 'created', 'attendanceRev', 'groups59']) && validGroups(dget(d, 'groups59', []))
     && isStr(d.first) && size(d.first) <= 60 && isStr(d.last) && size(d.last) <= 60
     && isStr(d.email) && size(d.email) <= 320 && pic(d.photo)
     && isStr(d.department) && size(d.department) <= 80 && isStr(d.position) && size(d.position) <= 100
@@ -141,11 +142,12 @@ function validEmployee(c, d, id) {
 
 function validAttendance(c, d, id) {
   return hasAll(d, ['owner', 'date', 'status', 'reasonType', 'note', 'checkIn', 'checkOut', 'updatedBy', 'updatedAt'])
-    && hasOnly(d, ['owner', 'date', 'status', 'reasonType', 'note', 'checkIn', 'checkOut', 'updatedBy', 'updatedAt'])
+    && hasOnly(d, ['owner', 'date', 'status', 'reasonType', 'note', 'checkIn', 'checkOut', 'updatedBy', 'updatedAt', 'from58', 'seen58'])
+    && isStr(dget(d, 'from58', '')) && isBool(dget(d, 'seen58', false))
     && isStr(d.owner) && full(d.date, DATE) && id === d.owner + '_' + d.date
     && ['present', 'late', 'absent'].includes(d.status) && isStr(d.reasonType) && isStr(d.note) && size(d.note) <= 1000
     && ((d.status === 'present' && d.reasonType === '')
-      || (['late', 'absent'].includes(d.status) && (d.reasonType === 'unexcused' || (d.reasonType === 'excused' && size(d.note) > 0))))
+      || (['late', 'absent'].includes(d.status) && ((d.status === 'absent' && dget(d, 'from58', '') !== '' && d.reasonType === '') || d.reasonType === 'unexcused' || (d.reasonType === 'excused' && size(d.note) > 0))))
     && isStr(d.checkIn) && isStr(d.checkOut) && (d.checkIn === '' || full(d.checkIn, TIME)) && (d.checkOut === '' || full(d.checkOut, TIME))
     && (d.status !== 'absent' || (d.checkIn === '' && d.checkOut === '')) && (d.checkOut === '' || d.checkIn !== '')
     && d.updatedBy === c.uid && isInt(d.updatedAt) && d.updatedAt > 0;
@@ -170,6 +172,7 @@ const safe = fn => { try { return fn() === true; } catch { return false; } };
 /** kind: 'get' | 'list'. doc: hozirgi hujjat yoki null. */
 export function canRead(c, kind, col, id, doc) {
   return safe(() => {
+    if (collections63.includes(col)) return mayRead63(c, kind, col, id, doc);
     switch (col) {
       case 'users':
         return (kind === 'get' && c.self(id)) || c.staff() || (c.active() && doc?.status === 'active');
@@ -193,11 +196,12 @@ export function canWrite(c, col, id, before, after) {
   if (before === null && after === null) return false;
   return safe(() => {
     const o = before, n = after;
+    if (collections63.includes(col)) return mayWrite63(c, col, id, o, n, onlyAffects, equal);
     switch (col) {
       case 'users':
         if (op === 'delete') return false;
         if (op === 'create') return c.self(id) && validUser(n) && n.email === c.auth.email && n.status === 'pending'
-          && !n.admin && !n.supervisor && !dget(n, 'artist', false) && !dget(n, 'historyHidden', false);
+          && !['projectManager','modelingLead','libraryEdit','shotAreas'].some(k => has(n,k)) && !n.admin && !n.supervisor && !dget(n, 'artist', false) && !dget(n, 'historyHidden', false);
         return validUser(n) && (
           (c.self(id) && !['blocked', 'archived'].includes(o.status) && onlyAffects(n, o, ['first', 'last', 'photo']) && size(n.first) > 0 && size(n.last) > 0)
           || (c.self(id) && o.status === 'revoked' && isBool(o.admin) && isBool(o.supervisor) && !o.admin && !o.supervisor && n.status === 'pending' && !n.admin && !n.supervisor
@@ -209,7 +213,7 @@ export function canWrite(c, col, id, before, after) {
               || (o.status === 'active' && ['blocked', 'archived'].includes(n.status))
               || (['revoked', 'archived'].includes(o.status) && n.status === 'revoked' && dget(n, 'historyHidden', false))
               || (o.status === 'blocked' && n.status === 'pending')))
-          || (!c.self(id) && c.admin() && o.status === 'active' && n.status === 'active' && onlyAffects(n, o, ['supervisor', 'artist'])));
+          || (!c.self(id) && c.admin() && o.status === 'active' && n.status === 'active' && onlyAffects(n, o, ['supervisor', 'artist', 'projectManager', 'modelingLead', 'libraryEdit', 'shotAreas'])));
       case 'teamInvites':
         return c.staff() && (op === 'delete' || validInvite(n, id));
       case 'tasks': {
@@ -237,4 +241,4 @@ export function canWrite(c, col, id, before, after) {
 }
 
 /** Brauzer o'qiy/yoza oladigan to'plamlar. Telegram to'plamlari faqat server ichida. */
-export const PUBLIC_COLLECTIONS = new Set(['users', 'teamInvites', 'tasks', 'deadlines', 'employees', 'attendance', 'interruptions', 'settings']);
+export const PUBLIC_COLLECTIONS = new Set([...collections63, 'users', 'teamInvites', 'tasks', 'deadlines', 'employees', 'attendance', 'interruptions', 'settings']);
