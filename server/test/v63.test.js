@@ -149,3 +149,23 @@ test('episode deletion archives data, existing tasks remain; only authorized own
  assert.equal((await get(admin,'tasks','legacy')).data.data.title,'Legacy task');
  assert.equal((await get(admin,'ffDaily63','2026-12-24_'+U.uid)).status,200);
 });
+
+test('Report dates and team months display only formatted calendar values', () => {
+ const page=fs.readFileSync(path.resolve(import.meta.dirname,'../../public/index.html'),'utf8');
+ const dates=page.slice(page.indexOf('const dayLabel='),page.indexOf('const uid=',page.indexOf('const dayLabel=')));
+ const month=page.slice(page.indexOf('const validMonth62='),page.indexOf('function shiftMonth62('));
+ const caption=page.slice(page.indexOf('function caption63('),page.indexOf('function showAttendance63('));
+ const ctx=vm.createContext({filters:{},DAY:()=> '2026-12-25',uiLanguage:'uz',attMonthNames:{uz:['Yanvar']}});
+ vm.runInContext(dates+month+caption+'\nthis.f={dayLabel,month62,caption63}',ctx);
+ assert.equal(ctx.f.dayLabel('2026-12-25'),'25.12.2026');
+ assert.equal(ctx.f.dayLabel(''),'—');
+ ctx.filters.month62='2027-01';
+ assert.equal(ctx.f.month62(),'2027-01');
+ assert.equal(ctx.f.caption63(),'Yanvar 2027');
+ for(const value of ['2027-13','2027-00','month & year','<b>2027</b>-01',null]) {
+   ctx.filters.month62=value;
+   assert.equal(ctx.f.month62(),'2026-12');
+   assert.equal(ctx.f.caption63(value),'—');
+   assert.equal(ctx.f.dayLabel(value+'-02'),'—');
+ }
+});
