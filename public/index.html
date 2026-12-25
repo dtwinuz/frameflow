@@ -2856,7 +2856,7 @@ const root=document.querySelector('#root'),modal=document.querySelector('#modal'
 const $=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const photoOK=s=>typeof s==='string'&&s.length<=150000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(s);
 const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tashkent',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-const dayLabel=s=>s?s.split('-').reverse().join('.'):'—';
+const dayLabel=s=>typeof s==='string'&&/^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/.test(s)?s.split('-').reverse().join('.'):'—';
 const uid=()=>crypto.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2);
 // Production data lives in the FrameFlow SQLite server. No browser preview or sample workspace is read.
 const newSpace63=()=>({production:{projects:[],selected:'',remind:{am:'10:00',pm:'22:00',switch59:'20:00'}},daily58:{days:{},groups:[]}})
@@ -4041,7 +4041,7 @@ function shotTotals53(stage){
  const tools=`<div class="tools56 tools62"><span class="f-muted">${context()}${anim?' · '+fps53()+' FPS':''}</span>${btn('sh-dl56',at('Yuklab olish','Download','Скачать'),'export','',stage,'title="CSV"')}</div>`
  pop(resultsTitle56()+' · '+esc(stageName53(stage)),tools+'<div class="report62"></div>','',null,'','wide stats56 stats62')
  const box=$d('.report62')
- const fields=`<div class="dates62">${[0,1].map(n=>field(dateTitle62(n),can?dateIn(n?'end62':'start62',n?P.end62:P.start62):`<b>${dayLabel((n?P.end62:P.start62)||'')||'—'}</b>`)).join('')}${can?`<button type="button" class="f-btn main" data-dates62>${tr('Saqlash')}</button>`:''}</div>`
+ const fields=`<div class="dates62">${[0,1].map(n=>field(dateTitle62(n),can?dateIn(n?'end62':'start62',n?P.end62:P.start62):`<b>${esc(dayLabel(n?P.end62:P.start62))}</b>`)).join('')}${can?`<button type="button" class="f-btn main" data-dates62>${tr('Saqlash')}</button>`:''}</div>`
  const up=at('Yuqoriga','Move up','Выше'),down=at('Pastga','Move down','Ниже')
  const section=k=>`<section data-block62="${k}"><header><strong>${title[k]}</strong>${can&&k==='status'?`<button type="button" class="f-btn f-ico" data-status62 title="${editTitle62()}" aria-label="${editTitle62()}">${icon('edit')}</button>`:''}<span class="f-grow"></span>${can?[-1,1].map(dir=>`<button type="button" class="f-btn f-ico" data-order62="${dir}" aria-label="${title[k]} · ${dir<0?up:down}" title="${dir<0?up:down}">${icon(dir<0?'up56':'down')}</button>`).join(''):''}</header><div class="reportBody62">${k==='dates'?fields:''}</div></section>`
  box.innerHTML=order.map(section).join('')
@@ -5549,7 +5549,13 @@ function moreTeam62(){
   D.close();teamPerson='';accessTab=b.dataset.link62==='inactive'?'people':b.dataset.link62;employeeFilter=accessTab==='people'?'inactive':'active';render()
  }
 }
-const month62=()=>filters.month62||DAY().slice(0,7)
+const validMonth62=value=>typeof value==='string'&&/^\d{4}-(?:0[1-9]|1[0-2])$/.test(value)
+const month62=()=>{
+ const value=filters.month62
+ if(!validMonth62(value))return DAY().slice(0,7)
+ const [year,month]=value.split('-').map(Number)
+ return String(year).padStart(4,'0')+'-'+String(month).padStart(2,'0')
+}
 function shiftMonth62(delta){
  const [y,m]=month62().split('-').map(Number),date=new Date(y,m-1+Number(delta),1)
  filters.month62=attDate(date.getFullYear(),date.getMonth()+1,1).slice(0,7);render()
@@ -5565,7 +5571,7 @@ function bindArtists62(){
   if(!e.target.closest('button'))row.querySelector('[data-team-person]')?.click()
  }
  const pick=root.querySelector('[data-month62]')
- if(pick)pick.onchange=()=>{if(/^\d{4}-\d\d$/.test(pick.value)){filters.month62=pick.value;render()}}
+ if(pick)pick.onchange=()=>{if(validMonth62(pick.value)){filters.month62=pick.value;render()}}
 }
 const monthStates62=()=>({done:at('Bajarildi','Done','Готово'),open:at('Bajarilmadi','Not done','Не выполнено'),wait:at('Kutilmoqda','Pending','Ожидание'),working:at('Jarayonda','In progress','В работе'),review:at('Tasdiqda','In review','На проверке'),cancel:at('Bekor qilindi','Cancelled','Отменено'),paused:offTitle58()})
 const kinds62=()=>({daily:at('Kunlik','Daily','На день'),standard:at('Umumiy','General','Общие'),extra:at('Qo‘shimcha','Extra','Дополнительно')})
@@ -5624,8 +5630,9 @@ function attendance62(data){
  return `<div class="subhead62"><strong>${tr('Davomat')}</strong><small>${at('Qayd etilgan kunlar','Days recorded','Дней отмечено')} · ${data.actual.length}</small></div><div class="attSplit62">${block('absent',data.absent)}${block('late',data.late)}</div>${data.absent.length?`<div class="detail62">${attReason('excused')} · ${excused} &nbsp; ${attReason('unexcused')} · ${unexcused}${data.absent.length>excused+unexcused?' &nbsp; '+at('Sababi belgilanmagan','Unspecified','Без отметки')+' · '+(data.absent.length-excused-unexcused):''}</div>`:''}${data.future.length?`<details class="future62"><summary>${at('Oldindan belgilangan','Upcoming records','Плановые отметки')} · ${data.future.length}</summary>${data.future.map(r=>row({...r,note:[attLabel(r.status),r.note].filter(Boolean).join(' · ')})).join('')}</details>`:''}`
 }
 function caption63(ym=month62()){
- const [y,m]=ym.split('-')
- return attMonthNames[uiLanguage][+m-1]+' '+y
+ if(!validMonth62(ym))return '—'
+ const [y,m]=ym.split('-').map(Number)
+ return attMonthNames[uiLanguage][m-1]+' '+String(y).padStart(4,'0')
 }
 function showAttendance63(k){
  if(!staff()||!teamPerson||!['late','absent'].includes(k))return
@@ -5636,7 +5643,7 @@ function showAttendance63(k){
   const clock=[r.checkIn,r.checkOut].filter(Boolean).join(' – ')
   return `<article class="day63"><div><time>${dayLabel(r.date)}</time><small>${weekday[new Date(r.date).getUTCDay()]}</small></div><div>${clock?`<b>${esc(clock)}</b>`:''}${esc(reason)}</div></article>`
  }
- pop(attLabel(k)+' · '+rows.length,rows.map(line).join(''),'',null,esc(owner(teamPerson))+' · '+caption63(),'attendance63')
+ pop(attLabel(k)+' · '+rows.length,rows.map(line).join(''),'',null,esc(owner(teamPerson)+' · '+caption63()),'attendance63')
 }
 function taskLine63({date,t,state,kind,info}){
  const kinds=kinds62(),states=monthStates62()
@@ -5650,7 +5657,7 @@ function taskSummary63(data,month){
  const metric=(key,label,n)=>`<button type="button" data-f="v63-metric" data-id="${key}" class="${key}" aria-haspopup="dialog"><small>${label}</small><b>${n}</b>${icon('right')}</button>`
  const keys=['done','open','working','wait','review','cancel','paused'].filter(k=>data.counts[k]||['done','open','working'].includes(k))
  const metrics=metric('all',assigned63(),data.items.length)+keys.map(k=>metric(k,states[k],data.counts[k])).join('')
- return `<div class="subhead62"><strong>${tr('Vazifalar')}</strong><small>${caption63(month)}</small></div>
+ return `<div class="subhead62"><strong>${tr('Vazifalar')}</strong><small>${esc(caption63(month))}</small></div>
   <div class="metrics62 work63">${metrics}</div>
   ${data.extra.length?`<button class="extraBtn63" type="button" data-f="v63-metric" data-id="extra">${extraTitle62()} · ${data.extra.length}${icon('right')}</button>`:''}
   <div class="subhead62 today63"><strong>${at('Bugungi vazifalar','Today’s tasks','Задачи на сегодня')} · ${todayRows.length}</strong><small>${dayLabel(today)}</small></div>
@@ -5723,18 +5730,18 @@ function showWork63(key){
  if(!label)return
  const list=key==='extra'?data.extra:key==='all'?data.items:data.items.filter(x=>x.state===key)
  const lines=list.map(taskLine63).join('')||`<p class="f-muted">${tr('Hozircha vazifa yo‘q')}</p>`
- pop(esc(owner(teamPerson))+' · '+label,production63(key)+`<div class="scope63"><b>${tr('Vazifalar')} · ${list.length}</b><span>${caption63()}</span></div><div class="list63">${lines}</div>`,'',null,'','wide workDetail63')
+ pop(esc(owner(teamPerson))+' · '+label,production63(key)+`<div class="scope63"><b>${tr('Vazifalar')} · ${list.length}</b><span>${esc(caption63())}</span></div><div class="list63">${lines}</div>`,'',null,'','wide workDetail63')
 }
 
 function artistPage62(){
  const members=roster.filter(([,p])=>employeeFilter==='inactive'?p.status!=='active':p.status==='active')
  const p=members.find(([id])=>id===teamPerson)?.[1]
  if(!p){teamPerson='';return teamRows59()}
- const name=esc(full(p)),data=monthData62(),month=month62(),[year,mo]=month.split('-')
+ const name=esc(full(p)),data=monthData62(),month=month62()
  const list=members.map(([id,p])=>`<div class="team-row"><button class="team-card ${id===teamPerson?'selected':''}" data-team-person="${esc(id)}" aria-pressed="${id===teamPerson}">${avatar(p)}<span class="team-card-info"><strong>${esc(full(p))}</strong><small>${employeeRole(p)}</small></span><span class="att-chevron">›</span></button></div>`).join('')
  const left=`<section class="panel team-panel"><div class="panelhead row spread"><button class="teamBack61" ${employeeFilter==='inactive'?'data-emp-filter="inactive"':'data-team-back'}>${icon('left')} ${at('Artistlar','Artists','Артисты')} (${members.length})</button></div><div class="team-list" tabindex="0">${list}</div></section>`
  const linked=staff()&&users[teamPerson]?.status==='active'
- const nav=`<div class="monthNav62">${mini('v62-month','left',at('Avvalgi oy','Previous month','Предыдущий месяц'),'-1')}<label>${attMonthNames[uiLanguage][+mo-1]} ${year}<input type="month" value="${month}" data-month62 aria-label="${at('Oy','Month','Месяц')}"></label>${mini('v62-month','right',at('Keyingi oy','Next month','Следующий месяц'),'1')}</div>`
+ const nav=`<div class="monthNav62">${mini('v62-month','left',at('Avvalgi oy','Previous month','Предыдущий месяц'),'-1')}<label>${esc(caption63(month))}<input type="month" value="${esc(month)}" data-month62 aria-label="${at('Oy','Month','Месяц')}"></label>${mini('v62-month','right',at('Keyingi oy','Next month','Следующий месяц'),'1')}</div>`
  const tasksBody=taskSummary63(data,month)
  const detail=`<section class="panel monthly62"><div class="panelhead row spread"><h2>${name}</h2>${nav}${mini('v62-csv','export',at('Oylik hisobot · CSV','Monthly report · CSV','Отчёт за месяц · CSV'))}</div><div class="monthBody62">${attendance62(data)}${tasksBody}</div>${linked?`<div class="newrow">${btn('v62-standard',at('Umumiy vazifalar','General tasks','Общие задачи'),'all','plain')}</div>`:''}</section>`
  return `<div class="team-layout artistLayout62">${left}${linked&&filters.standard62?`<div class="standard62">${btn('v62-monthView',at('Oylik hisobot','Monthly report','Отчёт за месяц'),'left','plain')}${taskPanel()}</div>`:detail}</div>`
