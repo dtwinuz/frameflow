@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {canRead, canWrite, context, PUBLIC_COLLECTIONS, equal} from './rules.js';
 import {validateBoards63} from './production-rules.js';
+import {recordReceipts, invalidatedReceipts} from './receipts.js';
 import {AuthError} from './google.js';
 import {CallError} from './telegram.js';
 
@@ -184,6 +185,7 @@ export function createApp({store, config, verify, telegram, log = console, healt
     }
     if (!changes.length) return store.seq();
     if (!validateBoards63(ctx, changes, store, equal)) fail(403, 'permission-denied', 'V63 board yoki Library ruxsati noto‘g‘ri.');
+    for (const reset of invalidatedReceipts(changes, getter)) changes.push(reset);
     const applied = store.apply(changes.map(({col, id, data}) => ({col, id, data})));
     const withBefore = applied.map((c, i) => ({...c, before: changes[i].before}));
     broadcast(withBefore);
@@ -231,7 +233,7 @@ export function createApp({store, config, verify, telegram, log = console, healt
       // 503 faqat DB ishlamasa (deploy rollback shunga qaraydi); qolgani tashqi monitor uchun ma'lumot.
       let db = true;
       try { store.count(); } catch { db = false; }
-      return send(res, db ? 200 : 503, {ok: db, ...(db ? {telegram: telegram.stats(), ...health()} : {})});
+      return send(res, db ? 200 : 503, {ok: db, release: 'V64', ...(db ? {telegram: telegram.stats(), ...health()} : {})});
     }
     if (pathname === '/telegram-webhook' && method === 'POST') {
       const body = await readBody(req).catch(() => ({}));
@@ -273,6 +275,11 @@ export function createApp({store, config, verify, telegram, log = console, healt
     const body = method === 'POST' ? await readBody(req) : {};
     const ctx = () => context(session, getter);
 
+    if (pathname === '/api/task-receipts' && method === 'POST') {
+      const changes = recordReceipts(ctx(), body, fail);
+      if (changes.length) writeInternal(changes);
+      return send(res, 200, {ok: true, seq: store.seq()});
+    }
     if (pathname === '/api/db/get' && method === 'POST') {
       checkPath(body.col, body.id);
       const row = store.get(body.col, body.id);
