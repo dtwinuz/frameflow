@@ -13,7 +13,7 @@ const member=c=>c.get('users',c.uid)||{};
 export const producer=c=>c.active()&&(c.staff()||member(c).artist!==true);
 export const manager=c=>producer(c)&&(c.staff()||member(c).projectManager===true);
 export const libraryEditor=c=>c.active()&&member(c).artist!==true&&(c.supervisor()||member(c).projectManager===true||member(c).modelingLead===true);
-export const collections63=['ffBoards63','ffJobs63','ffDaily63','ffDirectory63','ffArchive63','ffAway63'];
+export const collections63=['ffBoards63','ffJobs63','ffDaily63','ffDirectory63','ffArchive63','ffAway63','ffReceipts64'];
 export function roleFields63(d){
  return ['projectManager','modelingLead','libraryEdit'].every(k=>!own(d,k)||typeof d[k]==='boolean')&&
  list(d.shotAreas??[],4)&&(d.shotAreas??[]).every(x=>['animation','rendering','2D','FX'].includes(x))&&
@@ -24,6 +24,7 @@ export function mayRead63(c,kind,col,id,d){
  if(!c.active())return false;
  if(col==='ffBoards63'||col==='ffJobs63')return true;
  if(col==='ffArchive63')return c.staff();
+ if(col==='ffReceipts64')return !!d&&(d.owner===c.uid||c.staff()||!!d.date&&producer(c));
  if(col==='ffDaily63')return producer(c)||(kind==='get'?date(id.slice(0,10))&&id.slice(10)==='_'+c.uid:d?.owner===c.uid);
  if(col==='ffDirectory63')return producer(c)||(kind==='get'?id===c.uid:d?.owner===c.uid);
  if(col==='ffAway63')return producer(c)||(kind==='get'?(d===null?false:d.owner===c.uid):d?.owner===c.uid);
